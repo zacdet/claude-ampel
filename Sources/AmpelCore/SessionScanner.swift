@@ -185,8 +185,9 @@ final class DesktopMetadataCache: @unchecked Sendable {
         let fm = FileManager.default
 
         if var cached = found[id] {
-            let modified = try? cached.url.resourceValues(forKeys: [.contentModificationDateKey])
-                .contentModificationDate
+            // Not `URL.resourceValues`: it caches per URL instance and would
+            // never see the app rewrite the file (e.g. when a chat is renamed).
+            let modified = (try? fm.attributesOfItem(atPath: cached.url.path))?[.modificationDate] as? Date
             guard let modified else {   // file moved or deleted (e.g. renamed to deleted_*)
                 found[id] = nil
                 return nil

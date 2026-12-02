@@ -7,7 +7,7 @@ struct AmpelApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuContent(store: delegate.store, settings: delegate.settings)
+            MenuContent(store: delegate.store, settings: delegate.settings, updates: delegate.updates)
         } label: {
             MenuBarLabel(store: delegate.store)
         }
@@ -26,6 +26,7 @@ private struct MenuBarLabel: View {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let settings = AmpelSettings()
     lazy var store = SessionStore(settings: settings)
+    let updates = UpdateChecker()
     private var panel: FloatingPanelController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -33,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         NSApp.appearance = settings.appearance.nsAppearance
         store.start()
+        updates.start()
         panel = FloatingPanelController(store: store, settings: settings)
     }
 }

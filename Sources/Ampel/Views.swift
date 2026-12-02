@@ -198,6 +198,7 @@ struct SessionRow: View {
 struct MenuContent: View {
     @ObservedObject var store: SessionStore
     @ObservedObject var settings: AmpelSettings
+    @ObservedObject var updates: UpdateChecker
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -209,6 +210,14 @@ struct MenuContent: View {
                         .buttonStyle(.link)
                         .font(.caption)
                 }
+            }
+
+            if let update = updates.available {
+                Link(destination: update.url) {
+                    Label("Update \(update.version) available", systemImage: "arrow.down.circle")
+                }
+                .font(.caption)
+                .help("Opens the release page. To update: git pull, then scripts/build-app.sh --install")
             }
 
             ForEach(store.hostErrors.keys.sorted(), id: \.self) { host in

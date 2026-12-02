@@ -124,6 +124,20 @@ struct SessionScannerTests {
         #expect(snapshots.first?.title == "Sidebar title")
     }
 
+    @Test func renamedAppSessionShowsTheNewTitle() throws {
+        let fx = try Fixture()
+        try fx.session(pid: 1, id: "a", status: "busy", entrypoint: "claude-desktop", host: "local_1")
+        try fx.desktopSession("local_1", title: "Before", archived: false)
+        let scanner = fx.scanner(alive: [1])
+        #expect(scanner.scan(seenAt: { _ in 0 }).first?.title == "Before")
+
+        try fx.desktopSession("local_1", title: "After", archived: false)
+        let file = fx.desktop.appendingPathComponent("acct/org/local_1.json")
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(5)],
+                                              ofItemAtPath: file.path)
+        #expect(scanner.scan(seenAt: { _ in 0 }).first?.title == "After")
+    }
+
     @Test func reusedPidIsNotAlive() {
         let me = getpid()
         guard let myStart = SessionScanner.processStartMs(me) else {

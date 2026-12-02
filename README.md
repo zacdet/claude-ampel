@@ -41,6 +41,16 @@ scripts/build-app.sh --install   # builds "Claude Ampel.app" into /Applications 
 Install the hook on an SSH host (needs `jq` there): `scripts/install-hook.sh --remote user@host`
 Remove the hook: `scripts/install-hook.sh --uninstall` (or with `--remote user@host`)
 
+### Updating
+
+Once a day the app asks GitHub for the latest release (nothing about you or your sessions is sent). When there is a newer one, the menu shows "Update … available". To update:
+
+```sh
+git pull
+scripts/install-hook.sh          # also re-run with --remote user@host for each SSH host
+scripts/build-app.sh --install
+```
+
 ## Tests
 
 ```sh
