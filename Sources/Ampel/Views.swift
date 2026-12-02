@@ -217,6 +217,7 @@ struct MenuContent: View {
                     Label("Update \(update.version) available", systemImage: "arrow.down.circle")
                 }
                 .font(.caption)
+                .foregroundStyle(.red)
                 .help("Opens the release page. To update: git pull, then scripts/build-app.sh --install")
             }
 
