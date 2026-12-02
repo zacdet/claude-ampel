@@ -41,10 +41,22 @@ payload=$(cat 2>/dev/null)
     exit 0
   fi
 
+  # A task that finishes while Claude is mid-turn is handed over inside that
+  # turn, without a UserPromptSubmit. So at the end of a turn with open tasks,
+  # look up which of them the transcript already reports as finished.
+  finished='[]'
+  if [ "$2" = Stop ] && grep -q '"pending":{"' "$target" 2>/dev/null; then
+    transcript=$(printf '%s' "$payload" | jq -r '.transcript_path // empty')
+    if [ -r "$transcript" ]; then
+      finished=$(grep -o '<task-id>[A-Za-z0-9_-]*</task-id>' "$transcript" \
+        | sed 's/<[^>]*>//g' | sort -u | jq -R . | jq -sc .) || finished='[]'
+    fi
+  fi
+
   # Carry over work Claude started that will resume the session on its own:
   # background tasks (until their <task-notification> arrives) and
   # ScheduleWakeup timers. While any is open the Ampel shows "working".
-  record=$(printf '%s' "$payload" | jq -c --arg prev "$(cat "$target" 2>/dev/null)" '
+  record=$(printf '%s' "$payload" | jq -c --arg prev "$(cat "$target" 2>/dev/null)" --argjson finished "$finished" '
     . as $in
     | ($prev | (try fromjson catch {}) | (objects // {})) as $prev
     | {session_id, event: .hook_event_name, tool: (.tool_name // null),
@@ -61,7 +73,8 @@ payload=$(cat 2>/dev/null)
             and (($in.prompt // "") | tostring | startswith("<task-notification>")) then
          ((($in.prompt | capture("<task-id>(?<id>[^<]+)</task-id>")) // {}).id) as $id
          | if $id then $pending | del(.[$id]) else $pending end
-       else $pending end) as $pending
+       else $pending end
+       | with_entries(select(.key | IN($finished[]) | not))) as $pending
     | (if $rec.event == "PreToolUse" and $rec.tool == "ScheduleWakeup"
           and ($input.delaySeconds | type) == "number" then
          $rec.ts + ($input.delaySeconds * 1000 | floor)

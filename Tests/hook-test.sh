@@ -57,6 +57,14 @@ check "agent notification clears pending" "false" "$(jq '.pending | has("a1eabd9
 printf '%s' '{"session_id":"bg-1","hook_event_name":"UserPromptSubmit","prompt":"<task-notification>\n<task-id>b8d481ow0</task-id>\n<status>completed</status>\n</task-notification>"}' | sh "$hook"
 check "task notification clears pending" "0" "$(jq '.pending | length' "$st")"
 
+# A task that finishes mid-turn only shows up in the transcript.
+printf '%s' '{"session_id":"bg-1","hook_event_name":"PostToolUse","tool_name":"Agent","tool_input":{"prompt":"x"},"tool_response":{"isAsync":true,"agentId":"mid1"}}' | sh "$hook"
+printf '%s' '{"session_id":"bg-1","hook_event_name":"PostToolUse","tool_name":"Agent","tool_input":{"prompt":"y"},"tool_response":{"isAsync":true,"agentId":"still2"}}' | sh "$hook"
+printf '%s\n' '{"type":"attachment","attachment":{"type":"queued_command","prompt":"<task-notification>\n<task-id>mid1</task-id>\n</task-notification>"}}' >"$tmp/transcript.jsonl"
+printf '%s' "{\"session_id\":\"bg-1\",\"hook_event_name\":\"Stop\",\"transcript_path\":\"$tmp/transcript.jsonl\"}" | sh "$hook"
+check "Stop clears tasks the transcript reports finished" "false true" "$(jq -r '"\(.pending | has("mid1")) \(.pending | has("still2"))"' "$st")"
+printf '%s' '{"session_id":"bg-1","hook_event_name":"UserPromptSubmit","prompt":"<task-notification>\n<task-id>still2</task-id>\n</task-notification>"}' | sh "$hook"
+
 printf '%s' '{"session_id":"bg-1","hook_event_name":"PreToolUse","tool_name":"ScheduleWakeup","tool_input":{"delaySeconds":20,"prompt":"x"}}' | sh "$hook"
 check "ScheduleWakeup sets wake_at" "20000" "$(jq '.wake_at - .ts' "$st")"
 
