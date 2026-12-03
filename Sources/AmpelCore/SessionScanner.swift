@@ -166,6 +166,27 @@ public struct SessionScanner: Sendable {
         return snapshots.filter { $0.light != .idle || $0.hostSessionId.map(keep.contains) == true }
     }
 
+    /// Ids to mark as seen when the user clicks `session`: the session, plus
+    /// every chat started from it (at any depth) if none of them is still
+    /// working or waiting for input.
+    public static func seenTogether(_ session: SessionSnapshot, in snapshots: [SessionSnapshot]) -> [String] {
+        var family: [SessionSnapshot] = []
+        var hosts = Set(session.hostSessionId.map { [$0] } ?? [])
+        var grew = true
+        while grew {
+            grew = false
+            for s in snapshots where s.id != session.id && !family.contains(where: { $0.id == s.id }) {
+                if let parent = s.parentHostSessionId, hosts.contains(parent) {
+                    family.append(s)
+                    if let host = s.hostSessionId { hosts.insert(host) }
+                    grew = true
+                }
+            }
+        }
+        let quiet = ([session] + family).allSatisfy { $0.light <= .done }
+        return [session.id] + (quiet ? family.map(\.id) : [])
+    }
+
     /// Removes hook state of sessions that are gone (e.g. crashed without
     /// SessionEnd) once it is older than `maxAge` seconds.
     public func pruneHookState(keeping liveIds: Set<String>, maxAge: TimeInterval = 86_400) {

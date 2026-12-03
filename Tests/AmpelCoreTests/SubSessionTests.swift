@@ -45,4 +45,22 @@ struct SubSessionTests {
         ])
         #expect(SessionScanner.active(sorted).map(\.id) == ["parent", "child"])
     }
+
+    @Test func seeingAFinishedChatAlsoSeesItsFinishedSubChats() {
+        let list = SessionScanner.sorted([
+            snap("parent", .done), snap("child", .done, parent: "parent"),
+            snap("grand", .idle, parent: "child"), snap("other", .done),
+        ])
+        let parent = list.first { $0.id == "parent" }!
+        #expect(Set(SessionScanner.seenTogether(parent, in: list)) == ["parent", "child", "grand"])
+    }
+
+    @Test func anActiveSubChatKeepsTheOthersUnseen() {
+        let list = SessionScanner.sorted([
+            snap("parent", .done), snap("child", .done, parent: "parent"),
+            snap("busy", .working, parent: "parent"),
+        ])
+        let parent = list.first { $0.id == "parent" }!
+        #expect(SessionScanner.seenTogether(parent, in: list) == ["parent"])
+    }
 }

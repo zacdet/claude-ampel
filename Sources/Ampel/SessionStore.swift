@@ -111,8 +111,9 @@ final class SessionStore: ObservableObject {
         }
     }
 
-    func markSeen(_ id: String) {
-        seen[id] = Self.nowMs()
+    func markSeen(_ ids: [String]) {
+        let now = Self.nowMs()
+        for id in ids { seen[id] = now }
         seenGeneration += 1
         persistSeen()
         refresh()
@@ -120,7 +121,7 @@ final class SessionStore: ObservableObject {
 
     /// Click on a session: acknowledge it and take the user there.
     func open(_ session: SessionSnapshot) {
-        markSeen(session.id)
+        markSeen(SessionScanner.seenTogether(session, in: sessions))
         Jumper.jump(to: session, among: sessions)
     }
 
