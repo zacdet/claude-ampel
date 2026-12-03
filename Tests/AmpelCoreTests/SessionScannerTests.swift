@@ -138,6 +138,14 @@ struct SessionScannerTests {
         #expect(scanner.scan(seenAt: { _ in 0 }).first?.title == "After")
     }
 
+    @Test func appSessionKnowsTheSessionItWasStartedFrom() throws {
+        let fx = try Fixture()
+        try fx.session(pid: 1, id: "a", status: "busy", entrypoint: "claude-desktop", host: "local_2")
+        try fx.write("{\"title\": \"Side task\", \"spawnedFrom\": {\"sessionId\": \"local_1\"}}",
+                     to: fx.desktop.appendingPathComponent("acct/org/local_2.json"))
+        #expect(fx.scanner(alive: [1]).scan(seenAt: { _ in 0 }).first?.parentHostSessionId == "local_1")
+    }
+
     @Test func reusedPidIsNotAlive() {
         let me = getpid()
         guard let myStart = SessionScanner.processStartMs(me) else {

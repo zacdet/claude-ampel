@@ -54,9 +54,9 @@ final class FloatingPanelController {
             .store(in: &cancellables)
 
 
-        // Showing or hiding names/times/folders changes the panel size.
-        Publishers.CombineLatest3(settings.$panelShowsNames, settings.$panelShowsTimes,
-                                  settings.$panelShowsFolder)
+        // Text size and showing or hiding names/times/folders change the panel size.
+        Publishers.CombineLatest4(settings.$panelShowsNames, settings.$panelShowsTimes,
+                                  settings.$panelShowsFolder, settings.$panelFontSize)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in DispatchQueue.main.async { self?.fitToContent() } }
             .store(in: &cancellables)

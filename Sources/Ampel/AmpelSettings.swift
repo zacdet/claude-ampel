@@ -33,6 +33,11 @@ final class AmpelSettings: ObservableObject {
         }
     }
 
+    /// Text size of the panel in points (9 … 20).
+    @Published var panelFontSize: Double {
+        didSet { UserDefaults.standard.set(panelFontSize, forKey: "panelFontSize") }
+    }
+
     /// Opacity of the panel's glass background (0 … 1).
     @Published var panelOpacity: Double {
         didSet { UserDefaults.standard.set(panelOpacity, forKey: "panelOpacity") }
@@ -106,6 +111,7 @@ final class AmpelSettings: ObservableObject {
         panelEnabled = defaults.object(forKey: "panelEnabled") as? Bool ?? (storedMode != "off")
         panelShowsNames = defaults.object(forKey: "panelShowsNames") as? Bool ?? true
         panelOpacity = min(1, max(0, defaults.object(forKey: "panelOpacity") as? Double ?? 0.92))
+        panelFontSize = min(20, max(9, defaults.object(forKey: "panelFontSize") as? Double ?? 12))
         panelTextOpacity = min(1, max(0.3, defaults.object(forKey: "panelTextOpacity") as? Double ?? 1))
         panelShowsFolder = defaults.bool(forKey: "panelShowsFolder")
         panelShowsTimes = defaults.object(forKey: "panelShowsTimes") as? Bool ?? true

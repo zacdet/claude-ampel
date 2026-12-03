@@ -88,17 +88,18 @@ extension SessionSnapshot {
 struct StateTimer: View {
     let since: Int64
     var style: AnyShapeStyle = AnyShapeStyle(.secondary)
+    var font: Font = .caption
 
     var body: some View {
         // Fixed width (room for "0:00:00"), so a growing time doesn't push
         // the other columns around.
         Text(verbatim: "0:00:00")
-            .font(.caption.monospacedDigit())
+            .font(font.monospacedDigit())
             .hidden()
             .overlay(alignment: .trailing) {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     Text(Self.format(context.date.timeIntervalSince1970 - TimeInterval(since) / 1000))
-                        .font(.caption.monospacedDigit())
+                        .font(font.monospacedDigit())
                         .foregroundStyle(style)
                         .lineLimit(1)
                         .fixedSize()
@@ -135,6 +136,10 @@ struct SessionRow: View {
     var showsTitle = true
     var showsTimer = true
     var showsFolder = false
+    /// Levels below a parent session shown in the same list.
+    var indent = 0
+    /// Panel text size relative to the standard 12 pt.
+    var scale: CGFloat = 1
     let onSelect: () -> Void
     @State private var hovering = false
 
@@ -152,26 +157,31 @@ struct SessionRow: View {
     }
 
     var body: some View {
+        // The indent comes out of the first text column, so the columns
+        // after it stay aligned.
+        let indentWidth = CGFloat(indent) * 14 * scale
+        let detailFont: Font = compact ? .system(size: 10 * scale) : .caption
         Button(action: onSelect) {
             HStack(spacing: 8) {
-                LED(light: session.light)
+                LED(light: session.light, size: 10 * scale)
+                    .padding(.leading, indentWidth)
                 if showsTitle {
                     Text(session.title)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .foregroundStyle(titleStyle)
-                        .frame(maxWidth: compact ? 180 : .infinity, alignment: .leading)
+                        .frame(maxWidth: compact ? 180 * scale - indentWidth : .infinity, alignment: .leading)
                 }
                 if showsFolder, let folder = session.folderName, folder != session.title || !showsTitle {
                     Text(folder)
-                        .font(.caption)
+                        .font(detailFont)
                         .foregroundStyle(detailStyle)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .frame(maxWidth: 120, alignment: .leading)
+                        .frame(maxWidth: 120 * scale - (showsTitle ? 0 : indentWidth), alignment: .leading)
                 }
                 if showsTimer, session.light != .idle {
-                    StateTimer(since: session.stateSince, style: detailStyle)
+                    StateTimer(since: session.stateSince, style: detailStyle, font: detailFont)
                 }
                 if !compact {
                     Text(session.originLabel)
@@ -237,7 +247,7 @@ struct MenuContent: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 1) {
                         ForEach(store.sessions) { session in
-                            SessionRow(session: session) { store.open(session) }
+                            SessionRow(session: session, indent: session.depth) { store.open(session) }
                         }
                     }
                 }
@@ -249,10 +259,13 @@ struct MenuContent: View {
 
             Toggle("Floating panel", isOn: $settings.panelEnabled)
             VStack(alignment: .leading, spacing: 4) {
-                OpacityRow(symbol: "textformat", help: "Opacity of text and lights",
-                           value: $settings.panelTextOpacity, range: 0.3...1, standard: 1)
-                OpacityRow(symbol: "rectangle.fill", help: "Opacity of the background",
-                           value: $settings.panelOpacity, range: 0...1, standard: 0.92)
+                SettingSlider(symbol: "textformat.size", help: "Text size",
+                              value: $settings.panelFontSize, range: 9...20, standard: 12, step: 1,
+                              format: { "\(Int($0)) pt" })
+                SettingSlider(symbol: "textformat", help: "Opacity of text and lights",
+                              value: $settings.panelTextOpacity, range: 0.3...1, standard: 1)
+                SettingSlider(symbol: "rectangle.fill", help: "Opacity of the background",
+                              value: $settings.panelOpacity, range: 0...1, standard: 0.92)
                 Picker("Show", selection: $settings.panelMode) {
                     ForEach(PanelMode.allCases) { Text($0.label).tag($0) }
                 }
@@ -312,6 +325,13 @@ struct PanelContent: View {
 
     private var active: [SessionSnapshot] { store.sessions.filter { $0.light != .idle } }
 
+    /// Indent only below a parent that the panel shows too.
+    private func indent(_ session: SessionSnapshot, in shown: [SessionSnapshot]) -> Int {
+        guard let parent = session.parentHostSessionId,
+              shown.contains(where: { $0.hostSessionId == parent }) else { return 0 }
+        return session.depth
+    }
+
     @Environment(\.colorScheme) private var colorScheme
 
     /// Outline that keeps text readable when the glass gets transparent:
@@ -324,7 +344,7 @@ struct PanelContent: View {
         VStack(alignment: .leading, spacing: 0) {
             if active.isEmpty {
                 HStack(spacing: 8) {
-                    LED(light: .idle)
+                    LED(light: .idle, size: 10 * settings.panelFontSize / 12)
                     if settings.panelShowsNames {
                         Text("All quiet").foregroundStyle(Color(nsColor: .labelColor))
                     }
@@ -332,15 +352,18 @@ struct PanelContent: View {
                 .padding(.vertical, 2)
                 .padding(.horizontal, 6)
             } else {
-                ForEach(active) { session in
+                let shown = active
+                ForEach(shown) { session in
                     SessionRow(session: session, compact: true,
                                showsTitle: settings.panelShowsNames,
                                showsTimer: settings.panelShowsTimes,
-                               showsFolder: settings.panelShowsFolder) { store.open(session) }
+                               showsFolder: settings.panelShowsFolder,
+                               indent: indent(session, in: shown),
+                               scale: settings.panelFontSize / 12) { store.open(session) }
                 }
             }
         }
-        .font(.system(size: 12))
+        .font(.system(size: settings.panelFontSize))
         // The less glass there is behind the text, the more it needs its own
         // outline to stay readable on light and dark windows alike.
         .shadow(color: haloColor.opacity(0.9 * (1 - settings.panelOpacity)), radius: 1)
@@ -393,13 +416,15 @@ struct WindowDragArea: NSViewRepresentable {
     func updateNSView(_ nsView: DragView, context: Context) {}
 }
 
-/// Icon, slider with a tick at the default (snaps there), and percentage.
-struct OpacityRow: View {
+/// Icon, slider with a tick at the default (snaps there), and its value.
+struct SettingSlider: View {
     let symbol: String
     let help: String
     @Binding var value: Double
     let range: ClosedRange<Double>
     let standard: Double
+    var step: Double? = nil
+    var format: (Double) -> String = { "\(Int(($0 * 100).rounded())) %" }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -407,8 +432,8 @@ struct OpacityRow: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 16)
                 .help(help)
-            OpacitySlider(value: $value, range: range, standard: standard)
-            Text("\(Int((value * 100).rounded())) %")
+            SnappingSlider(value: $value, range: range, standard: standard, step: step, format: format)
+            Text(format(value))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: 34, alignment: .trailing)
@@ -416,18 +441,23 @@ struct OpacityRow: View {
     }
 }
 
-/// Slider with a tick at the default value that it snaps to (±2 %).
-struct OpacitySlider: View {
+/// Slider with a tick at the default value that it snaps to (±2 % of the range).
+struct SnappingSlider: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let standard: Double
-    static let snapDistance = 0.02
+    var step: Double? = nil
+    let format: (Double) -> String
 
     var body: some View {
+        let snapDistance = (range.upperBound - range.lowerBound) * 0.02
         let snapping = Binding<Double>(
             get: { value },
-            set: { new in value = abs(new - standard) <= Self.snapDistance ? standard : new })
-        Slider(value: snapping, in: range)
+            set: { new in value = abs(new - standard) <= snapDistance ? standard : new })
+        Group {
+            if let step { Slider(value: snapping, in: range, step: step) }
+            else { Slider(value: snapping, in: range) }
+        }
             .controlSize(.small)
             .background(alignment: .bottomLeading) {
                 GeometryReader { geo in
@@ -442,7 +472,7 @@ struct OpacitySlider: View {
                 }
                 .allowsHitTesting(false)
             }
-            .help("Default: \(Int((standard * 100).rounded())) %")
+            .help("Default: \(format(standard))")
     }
 }
 

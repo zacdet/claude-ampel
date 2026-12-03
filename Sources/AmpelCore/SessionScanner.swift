@@ -20,6 +20,10 @@ public struct SessionSnapshot: Identifiable, Equatable, Sendable {
     public var cwd: String?
     /// Milliseconds since 1970 since when the session has had its current light.
     public var stateSince: Int64 = 0
+    /// `hostSessionId` of the Claude app session this one was started from.
+    public var parentHostSessionId: String? = nil
+    /// Nesting level below a parent shown in the same list; set by `sorted`.
+    public var depth = 0
 }
 
 /// Reads the live state of all local Claude Code sessions from disk.
@@ -107,14 +111,45 @@ public struct SessionScanner: Sendable {
                 pid: file.pid,
                 hostSessionId: file.hostSessionId,
                 cwd: file.cwd,
-                stateSince: StatusResolver.stateSince(file: file, hook: hook, light: light))
+                stateSince: StatusResolver.stateSince(file: file, hook: hook, light: light),
+                parentHostSessionId: desktop?.spawnedFrom?.sessionId)
         }
     }
 
     /// Most urgent first, then newest state first. Keyed on `stateSince`, not
     /// on the last hook event, so rows don't swap on every tool call.
+    /// A session started from another listed session follows it one level
+    /// deeper; each group sorts by its most urgent member.
     public static func sorted(_ snapshots: [SessionSnapshot]) -> [SessionSnapshot] {
-        snapshots.sorted { ($0.light, $0.stateSince, $0.id) > ($1.light, $1.stateSince, $1.id) }
+        let byHost = Dictionary(snapshots.compactMap { s in s.hostSessionId.map { ($0, s) } },
+                                uniquingKeysWith: { a, _ in a })
+        let children = Dictionary(grouping: snapshots.filter { $0.parentHostSessionId.map { byHost[$0] != nil } == true },
+                                  by: { $0.parentHostSessionId! })
+        func members(_ s: SessionSnapshot, _ seen: Set<String>) -> [SessionSnapshot] {
+            guard let host = s.hostSessionId, !seen.contains(host) else { return [s] }
+            return [s] + (children[host] ?? []).flatMap { members($0, seen.union([host])) }
+        }
+        func key(_ s: SessionSnapshot) -> (Light, Int64, String) {
+            let top = members(s, []).max { ($0.light, $0.stateSince) < ($1.light, $1.stateSince) } ?? s
+            return (top.light, top.stateSince, s.id)
+        }
+        func byUrgency(_ list: [SessionSnapshot]) -> [SessionSnapshot] {
+            list.map { ($0, key($0)) }.sorted { $0.1 > $1.1 }.map(\.0)
+        }
+
+        var result: [SessionSnapshot] = []
+        var placed = Set<String>()
+        func place(_ s: SessionSnapshot, depth: Int) {
+            guard placed.insert(s.id).inserted else { return }
+            var s = s
+            s.depth = depth
+            result.append(s)
+            for child in byUrgency(children[s.hostSessionId ?? ""] ?? []) { place(child, depth: depth + 1) }
+        }
+        let roots = snapshots.filter { $0.parentHostSessionId.map { byHost[$0] == nil } ?? true }
+        for s in byUrgency(roots) { place(s, depth: 0) }
+        for s in byUrgency(snapshots) { place(s, depth: 0) }   // cycles
+        return result
     }
 
     /// Removes hook state of sessions that are gone (e.g. crashed without
@@ -165,8 +200,10 @@ public struct SessionScanner: Sendable {
 /// are re-searched at most every 30 s.
 final class DesktopMetadataCache: @unchecked Sendable {
     struct Entry: Decodable {
+        struct Origin: Decodable { var sessionId: String? }
         var title: String?
         var isArchived: Bool?
+        var spawnedFrom: Origin?
     }
 
     private struct Cached {
