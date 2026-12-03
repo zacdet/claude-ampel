@@ -10,7 +10,7 @@ cd "$repo_dir"
 
 app_name="Claude Ampel"
 bundle_id="io.github.zacdet.claude-ampel"
-version="1.0.3"
+version="1.0.4"
 out="$repo_dir/build/$app_name.app"
 
 swift build -c release --product Ampel
