@@ -37,4 +37,12 @@ struct SubSessionTests {
         let out = SessionScanner.sorted([snap("a", .idle, parent: "b"), snap("b", .idle, parent: "a")])
         #expect(Set(out.map(\.id)) == ["a", "b"])
     }
+
+    @Test func panelKeepsAGreyParentOfAnActiveChild() {
+        let sorted = SessionScanner.sorted([
+            snap("parent", .idle), snap("child", .working, parent: "parent"),
+            snap("grand", .idle, parent: "child"), snap("quiet", .idle),
+        ])
+        #expect(SessionScanner.active(sorted).map(\.id) == ["parent", "child"])
+    }
 }

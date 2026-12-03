@@ -323,7 +323,7 @@ struct PanelContent: View {
     /// never resizes on hover, nothing shifts and the grip stays in place.
     static let grabMargin: CGFloat = 8
 
-    private var active: [SessionSnapshot] { store.sessions.filter { $0.light != .idle } }
+    private var active: [SessionSnapshot] { SessionScanner.active(store.sessions) }
 
     /// Indent only below a parent that the panel shows too.
     private func indent(_ session: SessionSnapshot, in shown: [SessionSnapshot]) -> Int {

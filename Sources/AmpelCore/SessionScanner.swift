@@ -152,6 +152,20 @@ public struct SessionScanner: Sendable {
         return result
     }
 
+    /// The sessions the floating panel shows: those that are not idle, plus
+    /// the chats they were started from, so a child keeps its place below
+    /// its parent after the parent is marked as seen.
+    public static func active(_ snapshots: [SessionSnapshot]) -> [SessionSnapshot] {
+        let parentOf = Dictionary(snapshots.compactMap { s in s.hostSessionId.map { ($0, s.parentHostSessionId) } },
+                                  uniquingKeysWith: { a, _ in a })
+        var keep = Set<String>()
+        for s in snapshots where s.light != .idle {
+            var host = s.parentHostSessionId
+            while let h = host, parentOf[h] != nil, keep.insert(h).inserted { host = parentOf[h] ?? nil }
+        }
+        return snapshots.filter { $0.light != .idle || $0.hostSessionId.map(keep.contains) == true }
+    }
+
     /// Removes hook state of sessions that are gone (e.g. crashed without
     /// SessionEnd) once it is older than `maxAge` seconds.
     public func pruneHookState(keeping liveIds: Set<String>, maxAge: TimeInterval = 86_400) {
