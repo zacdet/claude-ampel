@@ -41,15 +41,32 @@ payload=$(cat 2>/dev/null)
     exit 0
   fi
 
+  # Parallel tool calls fire their hooks at the same moment. Without a lock,
+  # each would read the old state and the last write would drop the others'
+  # pending tasks. A crashed hook's lock is taken over after about a second.
+  lock="$state_dir/.$sid.lock"
+  tries=0
+  until mkdir "$lock" 2>/dev/null; do
+    tries=$((tries + 1))
+    [ "$tries" -ge 50 ] && break
+    sleep 0.02
+  done
+  trap 'rmdir "$lock" 2>/dev/null' EXIT
+
   # A task that finishes while Claude is mid-turn is handed over inside that
   # turn, without a UserPromptSubmit. So at the end of a turn with open tasks,
-  # look up which of them the transcript already reports as finished.
-  finished='[]'
+  # look up when the transcript last reports each task as finished
+  # ({"<task id>": <ms>}). Only a finish after the task was (re)started counts.
+  finished='{}'
   if [ "$2" = Stop ] && grep -q '"pending":{"' "$target" 2>/dev/null; then
     transcript=$(printf '%s' "$payload" | jq -r '.transcript_path // empty')
     if [ -r "$transcript" ]; then
-      finished=$(grep -o '<task-id>[A-Za-z0-9_-]*</task-id>' "$transcript" \
-        | sed 's/<[^>]*>//g' | sort -u | jq -R . | jq -sc .) || finished='[]'
+      finished=$(grep -F '<task-id>' "$transcript" | jq -ncR '
+        reduce (inputs | fromjson? | objects | select(.timestamp | type == "string")
+                | (.timestamp | capture("^(?<s>[^.Z]+)(\\.(?<ms>[0-9]{1,3}))?")) as $t
+                | ((($t.s + "Z") | fromdate) * 1000 + (($t.ms // "0") | tonumber)) as $ms
+                | tostring | scan("<task-id>([A-Za-z0-9_-]+)</task-id>") | [.[0], $ms]) as [$id, $ms]
+          ({}; .[$id] = ([.[$id] // 0, $ms] | max))') || finished='{}'
     fi
   fi
 
@@ -69,12 +86,16 @@ payload=$(cat 2>/dev/null)
           and ($input.run_in_background == true or $resp.isAsync == true) then
          ($resp.backgroundTaskId // $resp.agentId // $resp.taskId) as $id
          | if ($id | type) == "string" then $pending + {($id): $rec.ts} else $pending end
+       # a message to a finished agent resumes it, and it notifies again
+       elif $rec.event == "PostToolUse" and $rec.tool == "SendMessage" and $resp.success == true
+            and (($input.to // "") | tostring | test("^a[0-9a-f]{6,}$")) then
+         $pending + {($input.to): $rec.ts}
        elif $rec.event == "UserPromptSubmit"
             and (($in.prompt // "") | tostring | startswith("<task-notification>")) then
          ((($in.prompt | capture("<task-id>(?<id>[^<]+)</task-id>")) // {}).id) as $id
          | if $id then $pending | del(.[$id]) else $pending end
        else $pending end
-       | with_entries(select(.key | IN($finished[]) | not))) as $pending
+       | with_entries(select(($finished[.key] // 0) < .value - 1000))) as $pending
     | (if $rec.event == "PreToolUse" and $rec.tool == "ScheduleWakeup"
           and ($input.delaySeconds | type) == "number" then
          $rec.ts + ($input.delaySeconds * 1000 | floor)

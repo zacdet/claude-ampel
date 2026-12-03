@@ -60,10 +60,28 @@ check "task notification clears pending" "0" "$(jq '.pending | length' "$st")"
 # A task that finishes mid-turn only shows up in the transcript.
 printf '%s' '{"session_id":"bg-1","hook_event_name":"PostToolUse","tool_name":"Agent","tool_input":{"prompt":"x"},"tool_response":{"isAsync":true,"agentId":"mid1"}}' | sh "$hook"
 printf '%s' '{"session_id":"bg-1","hook_event_name":"PostToolUse","tool_name":"Agent","tool_input":{"prompt":"y"},"tool_response":{"isAsync":true,"agentId":"still2"}}' | sh "$hook"
-printf '%s\n' '{"type":"attachment","attachment":{"type":"queued_command","prompt":"<task-notification>\n<task-id>mid1</task-id>\n</task-notification>"}}' >"$tmp/transcript.jsonl"
+now_iso=$(date -u +%Y-%m-%dT%H:%M:%S.999Z)
+printf '%s\n' "{\"type\":\"attachment\",\"timestamp\":\"$now_iso\",\"attachment\":{\"type\":\"queued_command\",\"prompt\":\"<task-notification>\\n<task-id>mid1</task-id>\\n</task-notification>\"}}" >"$tmp/transcript.jsonl"
 printf '%s' "{\"session_id\":\"bg-1\",\"hook_event_name\":\"Stop\",\"transcript_path\":\"$tmp/transcript.jsonl\"}" | sh "$hook"
 check "Stop clears tasks the transcript reports finished" "false true" "$(jq -r '"\(.pending | has("mid1")) \(.pending | has("still2"))"' "$st")"
 printf '%s' '{"session_id":"bg-1","hook_event_name":"UserPromptSubmit","prompt":"<task-notification>\n<task-id>still2</task-id>\n</task-notification>"}' | sh "$hook"
+
+# An agent that already finished and gets a message works again.
+printf '%s' '{"session_id":"bg-1","hook_event_name":"PostToolUse","tool_name":"SendMessage","tool_input":{"to":"a1eabd91","message":"one more thing"},"tool_response":{"success":true,"message":"Message queued"}}' | sh "$hook"
+check "message to an agent makes it pending again" "true" "$(jq '.pending | has("a1eabd91")' "$st")"
+printf '%s\n' '{"type":"attachment","timestamp":"2020-01-01T00:00:00.000Z","attachment":{"type":"queued_command","prompt":"<task-notification>\n<task-id>a1eabd91</task-id>\n</task-notification>"}}' >"$tmp/transcript.jsonl"
+printf '%s' "{\"session_id\":\"bg-1\",\"hook_event_name\":\"Stop\",\"transcript_path\":\"$tmp/transcript.jsonl\"}" | sh "$hook"
+check "an older finish in the transcript keeps it pending" "true" "$(jq '.pending | has("a1eabd91")' "$st")"
+printf '%s' '{"session_id":"bg-1","hook_event_name":"PostToolUse","tool_name":"SendMessage","tool_input":{"to":"local_1234","message":"hi"},"tool_response":{"success":true}}' | sh "$hook"
+check "message to a session is not a task" "false" "$(jq '.pending | has("local_1234")' "$st")"
+printf '%s' '{"session_id":"bg-1","hook_event_name":"UserPromptSubmit","prompt":"<task-notification>\n<task-id>a1eabd91</task-id>\n</task-notification>"}' | sh "$hook"
+
+# Agents started in parallel fire their hooks at the same moment.
+for n in 1 2 3 4 5 6; do
+  printf '%s' "{\"session_id\":\"par-1\",\"hook_event_name\":\"PostToolUse\",\"tool_name\":\"Agent\",\"tool_input\":{\"prompt\":\"x\"},\"tool_response\":{\"isAsync\":true,\"agentId\":\"a00$n\"}}" | sh "$hook" &
+done
+wait
+check "parallel agent starts are all pending" "6" "$(jq '.pending | length' "$tmp/state/par-1.json")"
 
 printf '%s' '{"session_id":"bg-1","hook_event_name":"PreToolUse","tool_name":"ScheduleWakeup","tool_input":{"delaySeconds":20,"prompt":"x"}}' | sh "$hook"
 check "ScheduleWakeup sets wake_at" "20000" "$(jq '.wake_at - .ts' "$st")"
