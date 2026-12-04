@@ -81,9 +81,11 @@ payload=$(cat 2>/dev/null)
     | ($prev.pending // {}) as $pending
     | ($in.tool_input // {}) as $input
     | (if ($in.tool_response | type) == "object" then $in.tool_response else {} end) as $resp
-    # Bash/Agent with run_in_background, or an Agent the app starts async by default
+    # Bash/Agent with run_in_background, an Agent the app starts async by
+    # default, or a Workflow (reports only status "async_launched")
     | (if $rec.event == "PostToolUse"
-          and ($input.run_in_background == true or $resp.isAsync == true) then
+          and ($input.run_in_background == true or $resp.isAsync == true
+               or $resp.status == "async_launched") then
          ($resp.backgroundTaskId // $resp.agentId // $resp.taskId) as $id
          | if ($id | type) == "string" then $pending + {($id): $rec.ts} else $pending end
        # a message to a finished agent resumes it, and it notifies again

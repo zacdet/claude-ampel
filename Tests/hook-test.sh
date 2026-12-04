@@ -76,6 +76,11 @@ printf '%s' '{"session_id":"bg-1","hook_event_name":"PostToolUse","tool_name":"S
 check "message to a session is not a task" "false" "$(jq '.pending | has("local_1234")' "$st")"
 printf '%s' '{"session_id":"bg-1","hook_event_name":"UserPromptSubmit","prompt":"<task-notification>\n<task-id>a1eabd91</task-id>\n</task-notification>"}' | sh "$hook"
 
+printf '%s' '{"session_id":"bg-1","hook_event_name":"PostToolUse","tool_name":"Workflow","tool_input":{"script":"x"},"tool_response":{"status":"async_launched","taskId":"wlhemszr5","taskType":"local_workflow"}}' | sh "$hook"
+check "a started workflow becomes pending" "true" "$(jq '.pending | has("wlhemszr5")' "$st")"
+printf '%s' '{"session_id":"bg-1","hook_event_name":"UserPromptSubmit","prompt":"<task-notification>\n<task-id>wlhemszr5</task-id>\n</task-notification>"}' | sh "$hook"
+check "workflow notification clears pending" "false" "$(jq '.pending | has("wlhemszr5")' "$st")"
+
 # Agents started in parallel fire their hooks at the same moment.
 for n in 1 2 3 4 5 6; do
   printf '%s' "{\"session_id\":\"par-1\",\"hook_event_name\":\"PostToolUse\",\"tool_name\":\"Agent\",\"tool_input\":{\"prompt\":\"x\"},\"tool_response\":{\"isAsync\":true,\"agentId\":\"a00$n\"}}" | sh "$hook" &
