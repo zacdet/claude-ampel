@@ -399,6 +399,24 @@ struct PanelContent: View {
             }
             .animation(.easeOut(duration: 0.15), value: grab)
         }
+        // Grey "minimise" button in the corner, like the yellow one of a
+        // window: turns the panel off (back on via the menu).
+        .overlay(alignment: .topLeading) {
+            if hovering {
+                Button { settings.panelEnabled = false } label: {
+                    Image(systemName: "minus")
+                        .font(.system(size: 7, weight: .heavy))
+                        .foregroundStyle(Color.black.opacity(0.6))
+                        .frame(width: 12, height: 12)
+                        .background(Circle().fill(Color(white: 0.62)))
+                }
+                .buttonStyle(.plain)
+                .padding(2)
+                .help("Hide the floating panel (turn it back on in the menu)")
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: hovering)
         .onHover { hovering = $0 }
     }
 }
