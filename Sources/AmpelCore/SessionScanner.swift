@@ -72,6 +72,17 @@ public struct SessionScanner: Sendable {
         return Int64(start.tv_sec) * 1000 + Int64(start.tv_usec) / 1000
     }
 
+    /// Newest modification time of the files directly in `path` (ms), or nil.
+    static func lastWriteMs(in path: String) -> Int64? {
+        let dir = URL(fileURLWithPath: path, isDirectory: true)
+        guard let urls = try? FileManager.default.contentsOfDirectory(
+            at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { return nil }
+        let newest = urls.compactMap {
+            try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        }.max()
+        return newest.map { Int64($0.timeIntervalSince1970 * 1000) }
+    }
+
     /// Local sessions on this Mac.
     /// - Parameter seenAt: when the user last looked at a session (ms).
     /// - Returns: live sessions, most urgent first, then most recent first.
@@ -83,7 +94,8 @@ public struct SessionScanner: Sendable {
         var hooks: [String: HookRecord] = [:]
         for file in files {
             let url = stateDir.appendingPathComponent("\(file.sessionId).json")
-            hooks[file.sessionId] = try? decoder.decode(HookRecord.self, from: Data(contentsOf: url))
+            hooks[file.sessionId] = (try? decoder.decode(HookRecord.self, from: Data(contentsOf: url)))?
+                .withActivity(lastWrite: Self.lastWriteMs)
         }
         return snapshots(files: files, hooks: hooks, host: nil, seenAt: seenAt)
     }

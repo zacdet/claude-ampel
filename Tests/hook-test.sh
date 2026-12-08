@@ -81,6 +81,22 @@ check "a started workflow becomes pending" "true" "$(jq '.pending | has("wlhemsz
 printf '%s' '{"session_id":"bg-1","hook_event_name":"UserPromptSubmit","prompt":"<task-notification>\n<task-id>wlhemszr5</task-id>\n</task-notification>"}' | sh "$hook"
 check "workflow notification clears pending" "false" "$(jq '.pending | has("wlhemszr5")' "$st")"
 
+# A workflow can run for many hours. Its transcript folder is kept so the app
+# can tell from the files written there that it is still alive.
+st="$tmp/state/wf-1.json"
+printf '%s' '{"session_id":"wf-1","hook_event_name":"PostToolUse","tool_name":"Workflow","tool_input":{"script":"x"},"tool_response":{"status":"async_launched","taskId":"wlong1","taskType":"local_workflow","transcriptDir":"/home/u/.claude/projects/p/s/subagents/workflows/wf_1"}}' | sh "$hook"
+check "a started workflow keeps its folder" "/home/u/.claude/projects/p/s/subagents/workflows/wf_1" "$(jq -r '.dirs.wlong1' "$st")"
+old=$(( $(date +%s) * 1000 - 4 * 3600 * 1000 ))
+jq -c --argjson old "$old" '.pending = {wlong1: $old, bold: $old} | .dirs.bold = null | del(.dirs.bold)' "$st" >"$st.tmp" && mv "$st.tmp" "$st"
+printf '%s' '{"session_id":"wf-1","hook_event_name":"Stop"}' | sh "$hook"
+check "a workflow older than 3 h stays pending" "true" "$(jq '.pending | has("wlong1")' "$st")"
+check "other tasks older than 3 h are forgotten" "false" "$(jq '.pending | has("bold")' "$st")"
+printf '%s' '{"session_id":"wf-1","hook_event_name":"UserPromptSubmit","prompt":"<task-notification>\n<task-id>wlong1</task-id>\n</task-notification>"}' | sh "$hook"
+check "workflow notification drops its folder" "false" "$(jq '.dirs // {} | has("wlong1")' "$st")"
+printf '%s' '{"session_id":"wf-1","hook_event_name":"PostToolUse","tool_name":"Workflow","tool_input":{},"tool_response":{"status":"async_launched","taskId":"wrel","transcriptDir":"relative/dir"}}' | sh "$hook"
+check "only absolute folders are kept" "false" "$(jq '.dirs // {} | has("wrel")' "$st")"
+st="$tmp/state/bg-1.json"
+
 # Agents started in parallel fire their hooks at the same moment.
 for n in 1 2 3 4 5 6; do
   printf '%s' "{\"session_id\":\"par-1\",\"hook_event_name\":\"PostToolUse\",\"tool_name\":\"Agent\",\"tool_input\":{\"prompt\":\"x\"},\"tool_response\":{\"isAsync\":true,\"agentId\":\"a00$n\"}}" | sh "$hook" &

@@ -98,6 +98,12 @@ payload=$(cat 2>/dev/null)
          | if $id then $pending | del(.[$id]) else $pending end
        else $pending end
        | with_entries(select(($finished[.key] // 0) < .value - 1000))) as $pending
+    # A workflow can run for many hours: keep its transcript folder, so the
+    # app can tell from the files written there that it is still alive.
+    | (($prev.dirs // {}) + (if $rec.event == "PostToolUse" and $resp.status == "async_launched"
+          and ($resp.taskId | type) == "string"
+          and ($resp.transcriptDir | type) == "string" and ($resp.transcriptDir | startswith("/")) then
+         {($resp.taskId): $resp.transcriptDir} else {} end)) as $dirs
     | (if $rec.event == "PreToolUse" and $rec.tool == "ScheduleWakeup"
           and ($input.delaySeconds | type) == "number" then
          $rec.ts + ($input.delaySeconds * 1000 | floor)
@@ -115,9 +121,13 @@ payload=$(cat 2>/dev/null)
        elif $rec.event == "PreToolUse" and ($rec.tool // "" | endswith("wrap_up")) and $wrapAsks then true
        elif $rec.event == "Stop" then (($prev.asks // false) or $endsWithQuestion)
        else ($prev.asks // false) end) as $asks
-    # forget entries older than 3 h (missed notifications, killed tasks)
-    | ($pending | with_entries(select(.value > $rec.ts - 10800000))) as $pending
+    # forget entries older than 3 h (missed notifications, killed tasks);
+    # a workflow with a folder only after 2 days, the app checks its folder
+    | ($pending | with_entries(select(.value > $rec.ts
+        - (if $dirs[.key] then 172800000 else 10800000 end)))) as $pending
+    | ($dirs | with_entries(select($pending[.key] != null))) as $dirs
     | $rec + {pending: $pending, asks: $asks}
+    + (if $dirs == {} then {} else {dirs: $dirs} end)
     + (if $wake != null and $wake > $rec.ts - 120000 then {wake_at: $wake} else {} end)
   ') || exit 0
 

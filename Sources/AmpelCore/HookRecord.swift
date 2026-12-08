@@ -11,6 +11,10 @@ public struct HookRecord: Decodable, Equatable, Sendable {
     /// Background tasks Claude started that have not reported back yet
     /// (task id -> start time, ms).
     public var pending: [String: Int64]?
+    /// Transcript folder of a pending workflow (task id -> absolute path).
+    /// Workflows can run for many hours; while files there keep changing,
+    /// the workflow counts as alive.
+    public var dirs: [String: String]?
     /// When a `ScheduleWakeup` timer will resume the session (ms).
     public var wakeAt: Int64?
     /// The turn ended with a question to the user (closing card or final "?").
@@ -20,7 +24,7 @@ public struct HookRecord: Decodable, Equatable, Sendable {
         case sessionId = "session_id"
         case event, tool, ts
         case notificationType = "notification_type"
-        case pending
+        case pending, dirs
         case wakeAt = "wake_at"
         case asks
     }
@@ -34,6 +38,20 @@ public struct HookRecord: Decodable, Equatable, Sendable {
     public func hasPendingWork(now: Int64) -> Bool {
         if let wakeAt, wakeAt + Self.wakeGraceMs > now { return true }
         return (pending ?? [:]).values.contains { $0 > now - Self.pendingMaxAgeMs }
+    }
+
+    /// Treats the last write in a pending workflow's folder as a sign of
+    /// life: its start time is moved up to that write, so the age limit
+    /// counts from the last activity instead of from the start.
+    public func withActivity(lastWrite: (String) -> Int64?) -> HookRecord {
+        guard var pending, let dirs, !dirs.isEmpty else { return self }
+        for (id, dir) in dirs {
+            guard let start = pending[id], let written = lastWrite(dir), written > start else { continue }
+            pending[id] = written
+        }
+        var record = self
+        record.pending = pending
+        return record
     }
 
     /// Tools that block the session until the user responds.

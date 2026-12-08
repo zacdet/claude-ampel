@@ -159,6 +159,33 @@ struct PendingWorkTests {
         #expect(StatusResolver.light(file: file("waiting", at: 3_000), hook: hook, seenAt: 0, now: 4_000) == .needsInput)
     }
 
+    private let hour: Int64 = 3600 * 1000
+
+    @Test func taskOlderThanThreeHoursIsLost() {
+        let hook = stop(at: 5 * hour, pending: ["b1": 1 * hour])
+        #expect(StatusResolver.light(file: file("idle", at: 5 * hour), hook: hook, seenAt: 0, now: 5 * hour) == .done)
+    }
+
+    @Test func workflowStillWritingIsWorking() {
+        var hook = stop(at: 5 * hour, pending: ["w1": 1 * hour])
+        hook.dirs = ["w1": "/runs/w1"]
+        let live = hook.withActivity { $0 == "/runs/w1" ? 5 * hour - 60_000 : nil }
+        #expect(StatusResolver.light(file: file("idle", at: 5 * hour), hook: live, seenAt: 0, now: 5 * hour) == .working)
+    }
+
+    @Test func workflowSilentForThreeHoursIsLost() {
+        var hook = stop(at: 5 * hour, pending: ["w1": 1 * hour])
+        hook.dirs = ["w1": "/runs/w1"]
+        let silent = hook.withActivity { _ in 1 * hour + 60_000 }
+        #expect(StatusResolver.light(file: file("idle", at: 5 * hour), hook: silent, seenAt: 0, now: 5 * hour) == .done)
+    }
+
+    @Test func activityOnlyCountsForOpenTasks() {
+        var hook = stop(at: 5 * hour, pending: [:])
+        hook.dirs = ["w1": "/runs/w1"]
+        #expect(hook.withActivity { _ in 5 * hour }.pending ?? [:] == [:])
+    }
+
     @Test func decodesPendingFields() throws {
         let json = #"{"session_id":"s1","event":"Stop","tool":null,"notification_type":null,"subagent":false,"ts":5,"pending":{"a":1},"wake_at":9}"#
         let record = try JSONDecoder().decode(HookRecord.self, from: Data(json.utf8))

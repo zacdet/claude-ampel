@@ -75,6 +75,23 @@ struct SessionScannerTests {
         #expect(snapshots[1].title == "Refactor auth")
     }
 
+    @Test func longWorkflowThatStillWritesKeepsTheSessionWorking() throws {
+        let fx = try Fixture()
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let fourHoursAgo = now - 4 * 3600 * 1000
+        let run = fx.root.appendingPathComponent("runs/wf_1")
+        try fx.write("{}", to: run.appendingPathComponent("agent-1.jsonl"))
+        try fx.session(pid: 1, id: "a", status: "idle", at: fourHoursAgo)
+        try fx.write("""
+            {"session_id": "a", "event": "Stop", "ts": \(now - 60_000),
+             "pending": {"w1": \(fourHoursAgo), "w2": \(fourHoursAgo)},
+             "dirs": {"w1": "\(run.path)", "w2": "\(fx.root.path)/runs/gone"}}
+            """, to: fx.state.appendingPathComponent("a.json"))
+
+        let snapshot = try #require(fx.scanner(alive: [1]).scan(seenAt: { _ in 0 }).first)
+        #expect(snapshot.light == .working)
+    }
+
     @Test func skipsDeadProcesses() throws {
         let fx = try Fixture()
         try fx.session(pid: 1, id: "a", status: "busy")
